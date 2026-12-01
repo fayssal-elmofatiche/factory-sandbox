@@ -190,6 +190,7 @@ one. Its tests run with `python3 -m pytest factory/tests -q`.
 | `./fx up` | Starts the dashboard on a free local port and opens it |
 | `./fx down` | Stops the dashboard |
 | `./fx deck` | Opens the presentation; show it before `./fx up` and `./fx run` |
+| `./fx app` | Pulls what the factory merged, starts the app (`app` in `factory/config.json`) on a free local port and opens it; Ctrl+C stops it |
 | `./fx demo [run]` | Replays a saved run on the dashboard; no agent runs and it costs nothing |
 | `./fx run [issue]` | Opens Claude Code on `/factory run` |
 | `./fx sweep <kind>` | Opens Claude Code on `/factory sweep`: proposes `perf`, `security`, `cleanup` or `docs` work as unlabelled issues |

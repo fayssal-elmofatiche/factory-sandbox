@@ -298,6 +298,50 @@ def cmd_deck():
     return 0
 
 
+def answers(port):
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+def cmd_app(ns):
+    """Start the project's own app as the base branch has it now, and open it."""
+    app = config().get("app") or {}
+    command = [str(c) for c in app.get("command") or []]
+    if not command:
+        die('no app to start: factory/config.json has no "app": {"command": [...], "port": N}')
+    base = config()["base_branch"]
+    if ns.no_pull or not local_origin():
+        pass  # the checkout as it is
+    elif sh("git", "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() != base:
+        print(f"not on {base}: the app starts as this checkout has it")
+    elif sh("git", "pull", "-q", "--ff-only", "origin", base).returncode != 0:
+        print(f"could not fast-forward to origin/{base}: the app starts as this checkout has it")
+    print(f"code          {sh('git', 'log', '-1', '--format=%h %s').stdout.strip()}")
+    port = free_port(int(app.get("port", 8000)))
+    if command[0] in {"python", "python3"}:  # the Python that runs fx; Windows may have no python3
+        command[0] = sys.executable
+    proc = subprocess.Popen(command, cwd=REPO, env={**os.environ, "PORT": str(port)})
+    for _ in range(100):  # wait until it answers, so the browser does not open on an error page
+        if proc.poll() is not None or answers(port):
+            break
+        time.sleep(0.1)
+    if proc.poll() is not None:
+        die("the app stopped as soon as it started; its output is above")
+    url = f"http://127.0.0.1:{port}/"
+    print(f"app           {url}")
+    print("\nCtrl+C stops it.", flush=True)
+    if not ns.no_open:
+        open_url(url)
+    try:
+        return proc.wait()
+    except KeyboardInterrupt:
+        portable.stop(proc.pid)
+        return 0
+
+
 def cmd_run(args, prompt=None):
     if not shutil.which("claude"):
         die("Claude Code is not installed; run ./fx doctor")
@@ -1047,6 +1091,11 @@ COMMANDS = [
     ("deck", "open the presentation",
      "Opens docs/presentation.html in the browser. Show it before you start the\n"
      "dashboard with `fx up` and the factory with `fx run`."),
+    ("app", "start the project's app as the factory merged it, and open it",
+     "Brings this checkout up to the base branch on `origin`, where the factory merges\n"
+     "(fast-forward only), starts the app named in factory/config.json (`app.command`) on a\n"
+     "free port from `app.port` up, bound to 127.0.0.1, and opens it in the browser. It runs\n"
+     "until you press Ctrl+C."),
     ("demo", "replay a saved run on the dashboard, without running any agent",
      "Plays a finished run back on the dashboard, step by step: the jobs move along the\n"
      "line, the files appear, a job stops for a person. It reads a run that\n"
@@ -1134,6 +1183,8 @@ def build_parser():
         made[name] = sub.add_parser(name, help=short_help, description=long_help or short_help.capitalize() + ".",
                                     formatter_class=fmt)
     made["up"].add_argument("--no-open", action="store_true", help="start the dashboard without opening a browser")
+    made["app"].add_argument("--no-open", action="store_true", help="start the app without opening a browser")
+    made["app"].add_argument("--no-pull", action="store_true", help="start the checkout as it is")
     made["demo"].add_argument("run", nargs="?", help="a folder under factory/runs/, or a path; default: the last saved run")
     made["demo"].add_argument("--seconds", type=float, default=90, help="how long the whole replay takes (default 90)")
     made["demo"].add_argument("--step", action="store_true", help="wait for Enter before each step")
@@ -1184,6 +1235,8 @@ def dispatch(ns):
         return cmd_down()
     if cmd == "deck":
         return cmd_deck()
+    if cmd == "app":
+        return cmd_app(ns)
     if cmd == "demo":
         return cmd_demo(ns)
     if cmd == "run":

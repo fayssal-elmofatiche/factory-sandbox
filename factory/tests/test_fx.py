@@ -103,7 +103,7 @@ def merge_a_job(box, issue="1"):
 
 # ---- help and errors -------------------------------------------------------
 
-COMMANDS = ["doctor", "up", "down", "deck", "demo", "run", "sweep", "issues", "new", "queue",
+COMMANDS = ["doctor", "up", "down", "deck", "app", "demo", "run", "sweep", "issues", "new", "queue",
             "unqueue", "status", "watch", "retro", "bench", "config", "baseline", "reset"]
 
 
@@ -170,6 +170,56 @@ def test_up_opens_only_the_dashboard_and_deck_opens_the_presentation(sandbox, tm
     fx(sandbox, "deck")
     urls = opened.read_text().split()
     assert len(urls) == 2 and urls[1].endswith("presentation.html")
+
+
+# ---- the app ---------------------------------------------------------------
+
+
+def start_app(box, *args):
+    """`fx app` running in the background, and the URL it printed."""
+    proc = subprocess.Popen(launch(["./fx", "app", "--no-open", *args]), cwd=box, text=True,
+                            stdout=subprocess.PIPE, **portable.own_group())
+    for line in proc.stdout:
+        if line.startswith("app "):
+            return proc, line.split()[1]
+    proc.wait()
+    raise AssertionError("fx app ended without printing the app's URL")
+
+
+def test_app_starts_what_the_factory_merged_and_serves_it_on_localhost(sandbox):
+    run(["git", *GIT_ID, "commit", "-q", "--allow-empty", "-m", "merged by the factory"], cwd=sandbox)
+    run(["git", "push", "-q", "origin", "main"], cwd=sandbox)
+    merged = run(["git", "rev-parse", "HEAD"], cwd=sandbox).stdout.strip()
+    run(["git", "reset", "-q", "--hard", "HEAD~1"], cwd=sandbox)  # behind origin, as after a run
+    proc, url = start_app(sandbox)
+    try:
+        assert url.startswith("http://127.0.0.1:")
+        assert urllib.request.urlopen(url, timeout=5).status == 200
+        assert run(["git", "rev-parse", "HEAD"], cwd=sandbox).stdout.strip() == merged
+    finally:
+        portable.stop_group(proc.pid)
+
+
+def test_app_with_no_pull_leaves_the_checkout_where_it_is(sandbox):
+    run(["git", *GIT_ID, "commit", "-q", "--allow-empty", "-m", "merged by the factory"], cwd=sandbox)
+    run(["git", "push", "-q", "origin", "main"], cwd=sandbox)
+    run(["git", "reset", "-q", "--hard", "HEAD~1"], cwd=sandbox)
+    behind = run(["git", "rev-parse", "HEAD"], cwd=sandbox).stdout.strip()
+    proc, url = start_app(sandbox, "--no-pull")
+    try:
+        assert urllib.request.urlopen(url, timeout=5).status == 200
+        assert run(["git", "rev-parse", "HEAD"], cwd=sandbox).stdout.strip() == behind
+    finally:
+        portable.stop_group(proc.pid)
+
+
+def test_app_without_a_configured_command_says_what_to_set(sandbox):
+    path = sandbox / "factory" / "config.json"
+    conf = cfg(sandbox)
+    del conf["app"]
+    path.write_text(json.dumps(conf))
+    res = fx(sandbox, "app", "--no-open", check=False)
+    assert res.returncode == 1 and '"app"' in res.stderr
 
 
 # ---- retro -----------------------------------------------------------------
